@@ -1623,8 +1623,30 @@ body.menu-open .topbar{z-index:90}
   }
 
   build();
+  // reduced motion still answers the pointer: one frame redrawn in place, no animation
+  function stillDraw() {
+    ctx.clearRect(0, 0, w, h);
+    var travel = window.scrollY * 0.55;
+    for (var i = 0; i < cells.length; i++) {
+      var p = cells[i];
+      var dx = p.x - px, dy = p.y - py;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      var infl = d < REACH ? 1 - d / REACH : 0;
+      infl = infl * infl * (3 - 2 * infl);
+      var wave = 0.5 + 0.5 * Math.sin((p.y - travel) / 210 + p.seed * 3.1);
+      p.a = 0.05 + wave * 0.045 + infl * 0.30;
+      p.sc = 1 + infl * 0.16;
+      p.ox = 0; p.oy = 0; p.rot = 0;
+      shape(p, 0);
+    }
+  }
   if (reduce) {
-    for (var i = 0; i < cells.length; i++) { cells[i].a = 0.09; shape(cells[i], 0); }
+    window.addEventListener('pointermove', function (e) {
+      px = e.clientX; py = e.clientY; stillDraw();
+    }, { passive: true });
+    window.addEventListener('resize', function () { setTimeout(stillDraw, 60); }, { passive: true });
+    window.addEventListener('scroll', stillDraw, { passive: true });
+    stillDraw();
   } else {
     requestAnimationFrame(frame);
   }
@@ -1742,6 +1764,15 @@ body.menu-open .topbar{z-index:90}
       var ty = padY + (truss[i][1] * (1 - gate[i]) + graph[i][1] * gate[i]) * (H - padY * 2);
       gx[i] = tx; gy[i] = ty;
     }
+  }
+
+  // reduced motion still answers the drag: the frame is redrawn in place, not animated
+  function still() {
+    if (!reduce) return;
+    seam = seamTarget;
+    targets();
+    for (var i = 0; i < N; i++) { px[i] = gx[i]; py[i] = gy[i]; }
+    draw();
   }
 
   function edgePath(list, alphaFor, color, width) {
@@ -1943,6 +1974,7 @@ body.menu-open .topbar{z-index:90}
     lastMove = performance.now();
     canvas.setPointerCapture(e.pointerId);
     seamTarget = Math.max(0.04, Math.min(0.96, pointerPos(e).x));
+    still();
     e.preventDefault();
   });
 
@@ -1951,6 +1983,7 @@ body.menu-open .topbar{z-index:90}
     lastMove = performance.now();
     if (dragging) {
       seamTarget = Math.max(0.04, Math.min(0.96, p.x));
+      still();
     } else {
       var r = canvas.getBoundingClientRect();
       hoverNode = nearestNode(e.clientX - r.left, e.clientY - r.top);
@@ -1969,6 +2002,7 @@ body.menu-open .topbar{z-index:90}
       e.preventDefault();
       seamTarget = Math.max(0.04, Math.min(0.96, seamTarget + (k === 'ArrowRight' ? 0.04 : -0.04)));
       lastMove = performance.now();
+      still();
     }
   });
 
@@ -2773,7 +2807,11 @@ body.menu-open .topbar{z-index:90}
     window.addEventListener('pointermove', function (e) {
       if (e.pointerType && e.pointerType !== 'mouse') return;
       tx = e.clientX; ty = e.clientY;
-      if (!started) { started = true; lx = tx; ly = ty; root.classList.add('has-lens'); lens.classList.add('is-on'); }
+      if (!started) {
+        // never hide the visitor's cursor unless the ring can actually be seen
+        if (getComputedStyle(lens).display === 'none') return;
+        started = true; lx = tx; ly = ty; root.classList.add('has-lens'); lens.classList.add('is-on');
+      }
       var t = e.target.closest ? e.target.closest('[data-cursor], a, button, label, input, [role="button"]') : null;
       var m = '';
       if (t) m = t.getAttribute('data-cursor') || 'link';
